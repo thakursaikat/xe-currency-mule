@@ -1,0 +1,99 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:mail="http://www.mulesoft.org/schema/mule/mail"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+                          http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/munit.xsd
+                          http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/munit-tools.xsd
+                          http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+                          http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+                          http://www.mulesoft.org/schema/mule/mail http://www.mulesoft.org/schema/mule/mail/current/mule-mail.xsd">
+
+  <munit:test name="currencyFlow-success-test">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return statusCode="200" payload="Date,Currency,Amount\n2026-02-19,Dirhams,100" />
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="sftp:put">
+        <munit-tools:then-return />
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="mail:send">
+        <munit-tools:then-return />
+      </munit-tools:mock-when>
+    </munit:behavior>
+
+    <munit:execution>
+      <munit:run flow="currencyFlow">
+        <munit:with-attributes>
+          <munit:set-attribute key="headers" value="#[{ 'authorization': 'Basic ' ++ java.util.Base64.getEncoder().encodeToString('currency-integration-user:x1@3421'.getBytes()) } ]" />
+        </munit:with-attributes>
+      </munit:run>
+    </munit:execution>
+
+    <munit:assertions>
+      <munit-tools:assert-that expression="#[(payload.status default payload.'status') as String]" is="#['equalTo'('success')]" />
+    </munit:assertions>
+  </munit:test>
+
+  <munit:test name="currencyFlow-failure-format-test">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-return statusCode="200" payload="Date,Currency,Amount\n2026-02-19,Dollars,100" />
+      </munit-tools:mock-when>
+      <munit-tools:mock-when processor="mail:send">
+        <munit-tools:then-return />
+      </munit-tools:mock-when>
+    </munit:behavior>
+
+    <munit:execution>
+      <munit:run flow="currencyFlow">
+        <munit:with-attributes>
+          <munit:set-attribute key="headers" value="#[{ 'authorization': 'Basic ' ++ java.util.Base64.getEncoder().encodeToString('currency-integration-user:x1@3421'.getBytes()) } ]" />
+        </munit:with-attributes>
+      </munit:run>
+    </munit:execution>
+
+    <munit:assertions>
+      <munit-tools:assert-that expression="#[(payload.status default payload.'status') as String]" is="#['equalTo'('failure')]" />
+    </munit:assertions>
+  </munit:test>
+
+  <munit:test name="currencyFlow-unauthorized-test">
+    <munit:behavior>
+    </munit:behavior>
+
+    <munit:execution>
+      <munit:run flow="currencyFlow">
+      </munit:run>
+    </munit:execution>
+
+    <munit:assertions>
+      <munit-tools:assert-that expression="#[(payload.error default payload.'error') as String]" is="#['equalTo'('Unauthorized')]" />
+    </munit:assertions>
+  </munit:test>
+
+  <munit:test name="currencyFlow-upstream-error-test">
+    <munit:behavior>
+      <munit-tools:mock-when processor="http:request">
+        <munit-tools:then-throw exceptionClass="java.lang.RuntimeException" message="Upstream service failed" />
+      </munit-tools:mock-when>
+    </munit:behavior>
+
+    <munit:execution>
+      <munit:run flow="currencyFlow">
+        <munit:with-attributes>
+          <munit:set-attribute key="headers" value="#[{ 'authorization': 'Basic ' ++ java.util.Base64.getEncoder().encodeToString('currency-integration-user:x1@3421'.getBytes()) } ]" />
+        </munit:with-attributes>
+      </munit:run>
+    </munit:execution>
+
+    <munit:assertions>
+      <munit-tools:assert-that expression="#[(payload.status default payload.'status') as String]" is="#['equalTo'('error')]" />
+    </munit:assertions>
+  </munit:test>
+
+</mule>

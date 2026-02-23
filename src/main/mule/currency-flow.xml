@@ -1,0 +1,103 @@
+﻿﻿﻿﻿﻿﻿﻿﻿<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:mail="http://www.mulesoft.org/schema/mule/mail"
+      xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+      http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+      http://www.mulesoft.org/schema/mule/mail http://www.mulesoft.org/schema/mule/mail/current/mule-mail.xsd
+      http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd">
+
+    <flow name="currencyFlow">
+        <http:listener config-ref="HTTP_Listener_config" path="/api/{version}/currency" allowedMethods="GET" doc:name="HTTP Listener"/>
+
+        <set-variable variableName="authHeader" value="#[attributes.headers['authorization']]" doc:name="Capture Authorization header"/>
+
+        <choice doc:name="Basic auth check">
+            <when expression="#[vars.authHeader != null and vars.authHeader != '''']">
+                <dw:transform-message doc:name="Validate credentials">
+                    <dw:set-payload><![CDATA[%dw 2.0
+output application/java
+var headerParts = (vars.authHeader splitBy ' ')
+var credentials = try (java.lang.String) java.util.Base64.getDecoder().decode(headerParts[1]) catch (e) null
+var expected = 'currency-integration-user:x1@3421'
+---
+credentials == expected
+]]></dw:set-payload>
+                </dw:transform-message>
+            </when>
+            <otherwise>
+                <set-payload value='{"error":"Unauthorized"}' mimeType="application/json" doc:name="Unauthorized payload"/>
+                <set-property propertyName="http.status" value="401" doc:name="Set HTTP 401"/>
+            </otherwise>
+        </choice>
+
+        <choice doc:name="Check auth result">
+            <when expression="#[payload != true]">
+                <logger level="INFO" doc:name="Log unauthorized" message="Unauthorized request"/>
+            </when>
+            <otherwise>
+                <try doc:name="Call XE and process">
+                    <until-successful maxRetries="${retry.count}" millisBetweenRetries="${retry.delay}" doc:name="Retry XE call">
+                        <http:request config-ref="XE_Request_config" method="GET" path="/dfs/datafeed2.cgi" doc:name="Call XE">
+                            <http:request-builder>
+                                <http:query-param paramName="channel4" value=""/>
+                            </http:request-builder>
+                        </http:request>
+                    </until-successful>
+
+                    <set-variable variableName="originalPayload" value="#[payload]" doc:name="Save original payload"/>
+
+                    <dw:transform-message doc:name="CSV to JSON">
+                        <dw:set-payload><![CDATA[%dw 2.0
+output application/json
+var txt = vars.originalPayload
+---
+try
+  if (txt == null or (txt as String) == "") then [] else read(txt as String, "application/csv")
+catch (e) -> { error: "failed-parsing-csv", message: e }
+]]></dw:set-payload>
+                    </dw:transform-message>
+
+                    <choice doc:name="Check Dirhams">
+                        <when expression="#[(vars.originalPayload as String) contains 'Dirhams']">
+                            <set-variable variableName="erpFilename" value="#[now() as String {format: 'yyyyMMddHHmmss'}] ++ '_Currency.csv'" doc:name="Generate filename"/>
+
+                            <sftp:put config-ref="SFTP_Config" path="/interface/FTP/LONDON/CURR/in/#{vars.erpFilename}" doc:name="SFTP Put">
+                                <sftp:content ><![CDATA[#[vars.originalPayload]]]></sftp:content>
+                            </sftp:put>
+
+                            <mail:send config-ref="SMTP_Config" toAddress="sthakur@channel4.co.uk" fromAddress="automation-dev-no-reply@channel4.co.uk" subject="XE Currency to ERP and Stellar : SUCCESS" doc:name="Send Success Email">
+                                <mail:body mediaType="text/plain"><![CDATA[*** FILE TRANSFERRED SUCCESSFULLY ***
+
+ERP File Name:#{vars.erpFilename}
+ERP Target Folder:/interface/FTP/LONDON/CURR/in
+]]></mail:body>
+                            </mail:send>
+
+                            <set-payload value='{"status":"success","filename":"#{vars.erpFilename}"}' mimeType="application/json" doc:name="Success response"/>
+                        </when>
+                        <otherwise>
+                            <mail:send config-ref="SMTP_Config" toAddress="sthakur@channel4.co.uk" fromAddress="automation-dev-no-reply@channel4.co.uk" subject="XE Currency to ERP and Stellar : FAILURE" doc:name="Send Failure Email">
+                                <mail:body mediaType="text/plain"><![CDATA[***XE currency file not properly formatted***]]></mail:body>
+                            </mail:send>
+                            <set-payload value='{"status":"failure","reason":"Dirhams not found"}' mimeType="application/json" doc:name="Failure response"/>
+                        </otherwise>
+                    </choice>
+
+                    <on-error-propagate enableNotifications="true" logException="true" doc:name="Handle upstream error">
+                        <set-variable variableName="errStatus" value="#[(error.statusCode default 502) as Number]" />
+                        <set-payload value='{"status":"error","statusCode":#[vars.errStatus],"message":"#[error.description default error.message]"}' mimeType="application/json" doc:name="Error response"/>
+                        <set-property propertyName="http.status" value="#[vars.errStatus]"/>
+                    </on-error-propagate>
+                </try>
+            </otherwise>
+        </choice>
+
+    </flow>
+
+</mule>

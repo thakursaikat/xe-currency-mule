@@ -1,0 +1,21 @@
+﻿﻿﻿﻿<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+      xmlns:mail="http://www.mulesoft.org/schema/mule/mail"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+      http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+      http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+      http://www.mulesoft.org/schema/mule/mail http://www.mulesoft.org/schema/mule/mail/current/mule-mail.xsd">
+
+    <http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config" host="0.0.0.0" port="8081"/>
+
+    <http:request-config name="XE_Request_config" protocol="HTTPS" host="dfs-ssl.xe.com" port="443" doc:name="XE HTTP Request"/>
+
+    <sftp:config name="SFTP_Config" host="ebs-london.channel4.co.uk" port="22" username="oraftplon" password="xyz1234" doc:name="SFTP Config"/>
+
+    <mail:config name="SMTP_Config" host="${smtp.host}" port="${smtp.port}" username="${smtp.username}" password="${smtp.password}" doc:name="SMTP Config"/>
+
+</mule>
